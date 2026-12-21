@@ -1,0 +1,9 @@
+{
+  "name": "RoverGears",
+  "version_number": "1.0.1",
+  "website_url": "https://github.com/supere989/RoverGears",
+  "description": "Shift your rover between four forward speed limits, from 25% for parking to 125% for open terrain. Works with speed upgrades.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2305"
+  ]
+}

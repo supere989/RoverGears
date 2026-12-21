@@ -1,0 +1,5 @@
+/build/
+/releases/
+*.dll
+*.pdb
+*.zip
