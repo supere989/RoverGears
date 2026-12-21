@@ -1,4 +1,6 @@
 /build/
+/tests/bin/
+/tests/obj/
 /releases/
 *.dll
 *.pdb

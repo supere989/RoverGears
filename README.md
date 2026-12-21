@@ -12,7 +12,9 @@ Install with r2modman and start the game modded. For a manual installation, inst
 
 ## Controls
 
-While driving with menus closed, press **[** to downshift or **]** to upshift. A brief HUD message shows the selected gear. By default each drive starts in Full.
+While driving with menus closed, scroll **up** to upshift or **down** to downshift. **[** and **]** still shift down and up. Each drive starts in Full by default.
+
+Under **F7 → Rover Gears → Controls → MouseWheel**, choose **Normal**, **Inverted** to swap directions, or **Off** to use only the keys. A wheel movement and keypress in the same frame give at most one shift. Opposite requests cancel.
 
 The transparent shifter above health highlights the selected numbered tab and shows the gear name and configured forward limit. Overdrive lights up orange. Toggle it with **F7 → Rover Gears → HUD → ShowGearIndicator**. The brief shift message has its own timer.
 

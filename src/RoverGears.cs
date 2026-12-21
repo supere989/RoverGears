@@ -34,6 +34,8 @@ public sealed class RoverGears : BaseUnityPlugin
     bool driving;
     static RoverGears mod;
     ConfigEntry<Key> down, up;
+    ConfigEntry<WheelMode> wheel;
+    int wheelInputs, wheelShifts, wheelIgnored, inputFrame = -1;
     ActionTakeControl driver;
     VehicleController rover;
     OwnershipSwitcher owner;
@@ -43,6 +45,8 @@ public sealed class RoverGears : BaseUnityPlugin
     {
         down = Config.Bind("Controls", "Downshift", Key.LeftBracket, "Shift down while driving.");
         up = Config.Bind("Controls", "Upshift", Key.RightBracket, "Shift up while driving.");
+        wheel = Config.Bind("Controls", "MouseWheel", WheelMode.Normal,
+            "Normal shifts up on scroll up and down on scroll down. Inverted swaps them. Off keeps keyboard shifting only.");
         active = Config.Bind("General", "Enabled", true, "Turn off to restore stock driving immediately.");
         starting = Config.Bind("General", "StartingGear", Gear.Full, "Gear on entry when no previous gear is remembered.");
         remember = Config.Bind("General", "RememberLastGear", false, "Reuse the last gear between drives this session. Turn off to forget it.");
@@ -61,7 +65,7 @@ public sealed class RoverGears : BaseUnityPlugin
         {
             harmony.PatchAll(typeof(RoverGears).Assembly);
             mod = this;
-            Logger.LogInfo($"Ready: {down.Value} / {up.Value}, enabled={active.Value} start={starting.Value} remember={remember.Value}");
+            Logger.LogInfo($"Ready: {down.Value} / {up.Value}, wheel={wheel.Value} enabled={active.Value} start={starting.Value} remember={remember.Value}");
         }
         catch (Exception ex)
         {
@@ -120,14 +124,32 @@ public sealed class RoverGears : BaseUnityPlugin
             driving = true;
             Logger.LogInfo($"Driving in {(Gear)gear} {percentages[gear].Value}%");
         }
+        if (!Application.isFocused || Time.timeScale <= 0f || inputFrame == Time.frameCount) return;
+        inputFrame = Time.frameCount;
         var keys = Keyboard.current;
-        if (keys == null || !Application.isFocused || Time.timeScale <= 0f) return;
-        bool lower = down.Value != Key.None && keys[down.Value].wasPressedThisFrame;
-        bool higher = up.Value != Key.None && keys[up.Value].wasPressedThisFrame;
-        if (lower == higher) return;
+        bool lower = keys != null && down.Value != Key.None && keys[down.Value].wasPressedThisFrame;
+        bool higher = keys != null && up.Value != Key.None && keys[up.Value].wasPressedThisFrame;
+        var mouse = Mouse.current;
+        float delta = wheel.Value == WheelMode.Off || mouse == null ? 0f : mouse.scroll.ReadValue().y;
+        if (delta != 0f) wheelInputs++;
+        int direction = ShiftInput.Direction(lower, higher, delta, wheel.Value);
+        if (direction == 0)
+        {
+            if (delta != 0f) wheelIgnored++;
+            return;
+        }
         var windows = Managers.GetManager<WindowsHandler>();
-        if (!windows || windows.GetHasUiOpen()) return;
-        int next = Mathf.Clamp(gear + (higher ? 1 : -1), 0, percentages.Length - 1);
+        if (!windows || windows.GetHasUiOpen())
+        {
+            if (delta != 0f) wheelIgnored++;
+            return;
+        }
+        int next = Mathf.Clamp(gear + direction, 0, percentages.Length - 1);
+        if (delta != 0f)
+        {
+            if (next == gear) { wheelIgnored++; return; }
+            wheelShifts++;
+        }
         if (next != gear) shifts++;
         gear = next;
         string text = $"Rover  {gear + 1} / 4    {(Gear)gear} {percentages[gear].Value}%";
@@ -142,7 +164,7 @@ public sealed class RoverGears : BaseUnityPlugin
         {
             if (++missed == 1) Logger.LogWarning("Shift display unavailable: " + e.Message);
         }
-        Logger.LogInfo($"{text} shifts={shifts} scaledReads={limited} hudMisses={missed}");
+        Logger.LogInfo($"{text} shifts={shifts} wheelShifts={wheelShifts} scaledReads={limited} hudMisses={missed}");
     }
 
     void Update()
@@ -308,7 +330,7 @@ public sealed class RoverGears : BaseUnityPlugin
         if (driving)
         {
             if (remember.Value) lastGear = gear;
-            Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses}");
+            Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses} wheelInputs={wheelInputs} wheelShifts={wheelShifts} wheelIgnored={wheelIgnored}");
         }
         driving = false;
         driver = null;
