@@ -1,3 +1,5 @@
+![Rover Gears illustration of a rover crossing an alien desert](https://raw.githubusercontent.com/supere989/RoverGears/main/docs/rover-gears.png)
+
 # Rover Gears
 
 Shift between four forward speed limits in **The Planet Crafter**. Use Low to park inside a base and Overdrive to cross open terrain. Speed upgrades still count.
@@ -17,6 +19,12 @@ While driving with menus closed, press **[** to downshift or **]** to upshift. A
 | 25% | 50% | 100% | 125% |
 
 These percentages change the forward speed limit. Downshifting leaves braking to the driver. Reverse is unchanged.
+
+## Trail in action
+
+![In-game view of the rover beside a lake with the Trail 50% notification at the bottom of the screen](https://raw.githubusercontent.com/supere989/RoverGears/main/docs/trail-50.jpg)
+
+From **Full**, tap `[` once to enter **Trail**. The message below the rover shows **2/4** for second gear and **50%** for half your upgraded forward speed limit. Tap `[` again for **Low** when parking. On open terrain, tap `]` to shift back up one gear at a time.
 
 ## Settings
 

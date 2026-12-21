@@ -2,6 +2,8 @@
 
 ## 1.1.0 — 2026-12-21
 
+- Added a new package icon, illustrated banner and an in-game example of Trail gear.
+
 - Configure Rover Gears in F7 with optional ModConfMenu. Select Rover Gears and use Reset to restore its defaults.
 - Toggle stock driving and tune all four speed limits live, including Full.
 - Choose a starting gear or remember the last gear between drives in the same session.
