@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 — Local preview
+## 1.2.0 — 2026-12-21
 
 - T4 Speed Increase unlocks a five-speed replacement transmission. Craft it with the original transmission chip and one Aluminium. Gears 1–4 preserve T3 road speeds and fifth uses the T4 bonus.
 

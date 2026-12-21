@@ -4,11 +4,15 @@
 
 Shift between four or five forward speed limits in **The Planet Crafter**. Use Low to park inside a base and the highest gear to cross open terrain.
 
+**[Download the latest GitHub release](https://github.com/supere989/RoverGears/releases/latest)** · [All builds and release notes](https://github.com/supere989/RoverGears/releases)
+
 [Install on Thunderstore](https://thunderstore.io/c/the-planet-crafter/p/supere989/RoverGears/) · [Driving guide](https://thunderstore.io/c/the-planet-crafter/p/supere989/RoverGears/wiki/) · [Full source](https://github.com/supere989/RoverGears/blob/main/src/RoverGears.cs) · [Changelog](https://github.com/supere989/RoverGears/blob/main/CHANGELOG.md)
 
 ## Installation
 
-Install with r2modman and start the game modded. For a manual installation, install BepInEx 5 and copy `plugins/RoverGears.dll` from the Thunderstore ZIP into `BepInEx/plugins`. Keep only one copy of the plugin.
+Close the game. Under **Assets** on the release page, download the mod ZIP with the version in its name. GitHub's source archives contain the project files only. Import the mod ZIP as a local mod in r2modman, or install BepInEx 5 and copy `plugins/RoverGears.dll` from the ZIP into `BepInEx/plugins`. Keep only one copy of the plugin and start the game modded.
+
+**Before playing** — Back up your world and use the same build for all players. The five-speed build passed automated checks. Live crafting, save reload and multiplayer still need in-game verification.
 
 ## Microchip - Rover Transmission
 
