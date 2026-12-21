@@ -10,7 +10,7 @@ Install with r2modman and start the game modded. For a manual installation, inst
 
 ## Controls
 
-While driving with menus closed, press **[** to downshift or **]** to upshift. A brief HUD message shows the selected gear. Each drive starts in Full.
+While driving with menus closed, press **[** to downshift or **]** to upshift. A brief HUD message shows the selected gear. By default each drive starts in Full.
 
 | Low | Trail | Full | Overdrive |
 | ---: | ---: | ---: | ---: |
@@ -18,9 +18,18 @@ While driving with menus closed, press **[** to downshift or **]** to upshift. A
 
 These percentages change the forward speed limit. Downshifting leaves braking to the driver. Reverse is unchanged.
 
-After the first launch, close the game and edit `Downshift` and `Upshift` under `[Controls]` in `BepInEx/config/local.planetcrafter.rovergears.cfg`. The defaults are `LeftBracket` and `RightBracket`.
+## Settings
 
-Built against The Planet Crafter 2.210. Shifting requires local control of the rover. Multiplayer driving remains unverified. Check `BepInEx/LogOutput.log` for Rover Gears messages. Package 1.0.1 uses the original 1.0.0 DLL.
+With optional ModConfMenu installed, press **F7 → Rover Gears**. Select **Reset** inside Rover Gears to restore just this mod's defaults.
+
+- **General** — Switch Enabled off for stock driving. StartingGear applies on entry. RememberLastGear is off by default. Enable it to reuse your gear between drives until you turn it off, disable Rover Gears or quit the game.
+- **Speed** — Set each gear independently from 1% to 200% of upgraded forward speed. Changes apply while driving. Higher speeds can make steering difficult.
+- **Controls** — Set Downshift and Upshift to different keys. Defaults are `LeftBracket` and `RightBracket`.
+- **HUD** — Set NotificationSeconds from 0 to 10 seconds. The default is 1.6. Zero hides shift messages.
+
+Without ModConfMenu, launch once and close the game. Edit `BepInEx/config/local.planetcrafter.rovergears.cfg` and relaunch.
+
+Built against The Planet Crafter 2.210. Shifting requires local control of the rover. Multiplayer driving remains unverified. Check `BepInEx/LogOutput.log` for Rover Gears messages.
 
 ## Build from source
 

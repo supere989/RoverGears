@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-21
+
+- Configure Rover Gears in F7 with optional ModConfMenu. Select Rover Gears and use Reset to restore its defaults.
+- Toggle stock driving and tune all four speed limits live, including Full.
+- Choose a starting gear or remember the last gear between drives in the same session.
+- Adjust the shift message duration or hide it. Existing key bindings are preserved.
+
 ## 1.0.1 — 2026-12-21
 
 - Added the changelog, a driving guide and links to the full source code.
