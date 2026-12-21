@@ -19,12 +19,48 @@ internal static class TransmissionChip
     private static readonly DataConfig.EquipableType TransmissionType = (DataConfig.EquipableType)TransmissionPolicy.EquipmentTypeId;
     private static readonly ConditionalWeakTable<VehicleController, EquipmentBinding> Equipment = new();
     private static ManualLogSource log;
-    private static GroupDataItem liveDefinition;
-    private static Task<byte[]> iconLoad;
-    private static Texture2D iconTexture;
-    private static Sprite icon;
-    private static bool registered;
-    private static int registrations, registrationIssues, equipmentLinks, equipmentUpdates;
+    private static readonly ChipAsset OriginalIcon = new ChipAsset("RoverChip");
+    private static readonly ChipAsset UpgradeIcon = new ChipAsset("RoverChip2");
+    private static GroupDataItem liveDefinition, liveUpgradeDefinition;
+    private static GroupItem originalChip, upgradedChip, nativeSpeed4;
+    private static bool validCompensation;
+    private static bool? previousGlobalUnlock;
+    private static int registrations, registrationIssues, equipmentLinks, equipmentUpdates, unlockChecks;
+    internal static float Compensation { get; private set; } = 1f;
+
+    private sealed class ChipAsset
+    {
+        private readonly string resource;
+        private Task<byte[]> load;
+        internal Sprite Icon { get; private set; }
+
+        internal ChipAsset(string resource) => this.resource = resource;
+
+        internal void Start() => load = Task.Run(() => ReadIcon(resource));
+
+        internal void Finish()
+        {
+            if (load == null || !load.IsCompleted) return;
+            var result = load;
+            load = null;
+            Texture2D texture = null;
+            try
+            {
+                texture = new Texture2D(IconSide, IconSide, TextureFormat.RGBA32, false);
+                texture.wrapMode = TextureWrapMode.Clamp;
+                texture.LoadRawTextureData(result.GetAwaiter().GetResult());
+                texture.Apply(false, true);
+                Icon = Sprite.Create(texture, new Rect(0, 0, IconSide, IconSide), new Vector2(0.5f, 0.5f));
+                if (!Icon) throw new InvalidOperationException("Rover chip icon sprite could not be created.");
+                log?.LogInfo($"Rover transmission icon ready. Asset={resource}");
+            }
+            catch (Exception error)
+            {
+                if (texture) UnityEngine.Object.Destroy(texture);
+                log?.LogWarning($"Rover chip uses the native equipment icon. Asset={resource}. {error.Message}");
+            }
+        }
+    }
 
     private sealed class EquipmentBinding
     {
@@ -36,12 +72,13 @@ internal static class TransmissionChip
     internal static void Initialize(ManualLogSource logger)
     {
         log = logger;
-        iconLoad = Task.Run(ReadIcon);
+        OriginalIcon.Start();
+        UpgradeIcon.Start();
     }
 
-    private static byte[] ReadIcon()
+    private static byte[] ReadIcon(string resource)
     {
-        using var stream = typeof(TransmissionChip).Assembly.GetManifestResourceStream("RoverChip");
+        using var stream = typeof(TransmissionChip).Assembly.GetManifestResourceStream(resource);
         if (stream == null || stream.Length != IconBytes)
             throw new InvalidOperationException("Rover chip icon resource is missing or has the wrong size.");
         var pixels = new byte[IconBytes];
@@ -56,32 +93,22 @@ internal static class TransmissionChip
 
     internal static void UpdateIcon()
     {
-        if (iconLoad == null || !iconLoad.IsCompleted) return;
-        var result = iconLoad;
-        iconLoad = null;
-        try
-        {
-            iconTexture = new Texture2D(IconSide, IconSide, TextureFormat.RGBA32, false);
-            iconTexture.wrapMode = TextureWrapMode.Clamp;
-            iconTexture.LoadRawTextureData(result.GetAwaiter().GetResult());
-            iconTexture.Apply(false, true);
-            icon = Sprite.Create(iconTexture, new Rect(0, 0, IconSide, IconSide), new Vector2(0.5f, 0.5f));
-            if (!icon) throw new InvalidOperationException("Rover chip icon sprite could not be created.");
-            log?.LogInfo("Rover transmission chip icon ready.");
-        }
-        catch (Exception error)
-        {
-            if (iconTexture) UnityEngine.Object.Destroy(iconTexture);
-            iconTexture = null;
-            log?.LogWarning("Rover chip uses the native equipment icon. " + error.Message);
-        }
+        OriginalIcon.Finish();
+        UpgradeIcon.Finish();
     }
 
     internal static TransmissionPolicy.Equipment Fitted(VehicleController vehicle)
     {
-        return registered && vehicle && Equipment.TryGetValue(vehicle, out var entry) && entry.Component
-            ? entry.Fitted : TransmissionPolicy.Equipment.None;
+        if (!vehicle || !Equipment.TryGetValue(vehicle, out var entry) || !entry.Component)
+            return TransmissionPolicy.Equipment.None;
+        var fitted = entry.Fitted;
+        if (originalChip == null) fitted &= ~TransmissionPolicy.Equipment.Transmission;
+        if (upgradedChip == null) fitted &= ~TransmissionPolicy.Equipment.Upgrade;
+        return fitted;
     }
+
+    internal static int GearCount(VehicleController vehicle, bool required) =>
+        TransmissionPolicy.GearCount(required, Fitted(vehicle), validCompensation);
 
     private static void RefreshEquipment(VehicleEquipment component, Inventory inventory, bool initial)
     {
@@ -106,10 +133,7 @@ internal static class TransmissionChip
         }
         var fitted = TransmissionPolicy.Equipment.None;
         foreach (var item in inventory.GetInsideWorldObjects())
-        {
             fitted |= TransmissionPolicy.Classify(item?.GetGroup()?.GetId());
-            if (fitted == TransmissionPolicy.Equipment.Ready) break;
-        }
         if (fitted == entry.Fitted) return;
         entry.Fitted = fitted;
         equipmentUpdates++;
@@ -151,9 +175,9 @@ internal static class TransmissionChip
     {
         private static void Postfix(PlayerEquipment __instance)
         {
-            var chip = GroupsHandler.GetGroupViaId(TransmissionPolicy.ChipId);
-            if (chip != null && ReferenceEquals(chip.GetGroupData(), liveDefinition))
-                __instance.GetInventory()?.GetAuthorizedGroups()?.Remove(chip);
+            var authorized = __instance.GetInventory()?.GetAuthorizedGroups();
+            if (originalChip != null) authorized?.Remove(originalChip);
+            if (upgradedChip != null) authorized?.Remove(upgradedChip);
         }
     }
 
@@ -163,57 +187,61 @@ internal static class TransmissionChip
         private sealed class Load
         {
             internal List<GroupData> Original;
-            internal GroupDataItem Chip;
+            internal GroupDataItem OriginalChip;
+            internal GroupDataItem UpgradedChip;
         }
 
         private static void Prefix(ref List<GroupData> ___groupsData, out Load __state)
         {
             __state = null;
-            registered = false;
+            originalChip = upgradedChip = nativeSpeed4 = null;
+            validCompensation = false;
+            Compensation = 1f;
+            previousGlobalUnlock = null;
             GroupDataItem chip = null;
+            GroupDataItem upgrade = null;
             try
             {
                 if (___groupsData == null) throw new InvalidOperationException("Missing native group list.");
-                int hash = TransmissionPolicy.ChipId.GetStableHashCode();
-                if (hash == 0 || Enum.IsDefined(typeof(DataConfig.EquipableType), TransmissionType) || ___groupsData.Any(group =>
-                    group && (group.id?.GetStableHashCode() == hash ||
-                    group is GroupDataItem item && item.equipableType == TransmissionType)))
-                    throw new InvalidOperationException("Rover chip ID, hash, or equipment type is already used.");
+                CheckHash(___groupsData, TransmissionPolicy.ChipId);
+                if (Enum.IsDefined(typeof(DataConfig.EquipableType), TransmissionType) ||
+                    ___groupsData.OfType<GroupDataItem>().Any(item => item && item.equipableType == TransmissionType))
+                    throw new InvalidOperationException("Rover transmission equipment type is already used.");
 
-                var donor = ___groupsData.OfType<GroupDataItem>().FirstOrDefault(item => item && item.id == TemplateId);
+                var donor = FindItem(___groupsData, TemplateId);
                 var rover = ___groupsData.FirstOrDefault(group => group && group.id == RoverId);
-                var ingredients = new List<GroupDataItem>();
-                foreach (string id in TransmissionPolicy.IngredientIds)
-                    ingredients.Add(___groupsData.OfType<GroupDataItem>().FirstOrDefault(item => item && item.id == id));
+                var nativeGroups = ___groupsData;
+                var ingredients = TransmissionPolicy.IngredientIds.Select(id => FindItem(nativeGroups, id)).ToList();
                 if (!donor || !donor.associatedGameObject || !rover || ingredients.Any(item => !item))
                     throw new InvalidOperationException("Missing native rover equipment or recipe data.");
 
-                chip = UnityEngine.Object.Instantiate(donor);
-                chip.name = chip.id = TransmissionPolicy.ChipId;
-                chip.itemCategory = DataConfig.ItemCategory.Equipment;
-                chip.itemSubCategory = DataConfig.ItemSubCategory.VehicleEquipment;
-                chip.equipableType = TransmissionType;
-                chip.value = 0;
-                chip.recipeIngredients = ingredients;
-                chip.craftableInList = new List<DataConfig.CraftableIn> { DataConfig.CraftableIn.CraftVehicleT1 };
-                chip.unlockingWorldUnit = rover.unlockingWorldUnit;
-                chip.unlockingValue = rover.unlockingValue;
-                chip.terraformStageUnlock = rover.terraformStageUnlock;
-                chip.unlockInPlanets = rover.unlockInPlanets == null ? new List<PlanetData>() : new List<PlanetData>(rover.unlockInPlanets);
-                chip.planetUsageType = rover.planetUsageType;
-                chip.hideInCrafter = false;
-                chip.craftedInWorld = false;
-                chip.cantBeRecycled = false;
-                chip.tradeValue = 0;
-                chip.unlocksGroup = null;
-                chip.lootRecipeOnDeconstruct = false;
+                chip = CreateChip(donor, rover, TransmissionPolicy.ChipId, ingredients);
 
                 var expanded = new List<GroupData>(___groupsData);
                 // The native prefab lookup keeps the last group with each prefab.
                 // Keep original entries, including the donor, after the chip.
                 int before = expanded.FindIndex(group => group && group.associatedGameObject == donor.associatedGameObject);
                 expanded.Insert(before, chip);
-                __state = new Load { Original = ___groupsData, Chip = chip };
+                try
+                {
+                    CheckHash(expanded, TransmissionPolicy.UpgradeId);
+                    var speed4 = FindItem(___groupsData, TransmissionPolicy.Speed4Id);
+                    if (!speed4 || speed4.equipableType != donor.equipableType)
+                        throw new InvalidOperationException("Native T4 Speed Increase data is unavailable.");
+                    var upgradeIngredients = TransmissionPolicy.UpgradeIngredientIds
+                        .Select(id => id == TransmissionPolicy.ChipId ? chip : FindItem(nativeGroups, id)).ToList();
+                    if (upgradeIngredients.Any(item => !item))
+                        throw new InvalidOperationException("Missing a five-speed transmission recipe ingredient.");
+                    upgrade = CreateChip(donor, speed4, TransmissionPolicy.UpgradeId, upgradeIngredients);
+                    expanded.Insert(before + 1, upgrade);
+                }
+                catch (Exception error)
+                {
+                    if (upgrade) UnityEngine.Object.Destroy(upgrade);
+                    upgrade = null;
+                    ReportRegistrationIssue(error.Message);
+                }
+                __state = new Load { Original = ___groupsData, OriginalChip = chip, UpgradedChip = upgrade };
                 ___groupsData = expanded;
             }
             catch (Exception error)
@@ -223,25 +251,87 @@ internal static class TransmissionChip
             }
         }
 
+        private static GroupDataItem FindItem(List<GroupData> groupsData, string id) =>
+            groupsData.OfType<GroupDataItem>().FirstOrDefault(item => item && item.id == id);
+
+        private static void CheckHash(List<GroupData> groupsData, string id)
+        {
+            int hash = id.GetStableHashCode();
+            if (hash == 0 || groupsData.Any(group => group && group.id?.GetStableHashCode() == hash))
+                throw new InvalidOperationException($"Transmission item ID or hash is already used. ID={id}");
+        }
+
+        private static GroupDataItem CreateChip(GroupDataItem donor, GroupData unlockSource, string id,
+            List<GroupDataItem> ingredients)
+        {
+            var chip = UnityEngine.Object.Instantiate(donor);
+            chip.name = chip.id = id;
+            chip.itemCategory = DataConfig.ItemCategory.Equipment;
+            chip.itemSubCategory = DataConfig.ItemSubCategory.VehicleEquipment;
+            chip.equipableType = TransmissionType;
+            chip.value = 0;
+            chip.recipeIngredients = ingredients;
+            chip.craftableInList = new List<DataConfig.CraftableIn> { DataConfig.CraftableIn.CraftVehicleT1 };
+            chip.unlockingWorldUnit = unlockSource.unlockingWorldUnit;
+            chip.unlockingValue = unlockSource.unlockingValue;
+            chip.terraformStageUnlock = unlockSource.terraformStageUnlock;
+            chip.unlockInPlanets = unlockSource.unlockInPlanets == null
+                ? new List<PlanetData>() : new List<PlanetData>(unlockSource.unlockInPlanets);
+            chip.planetUsageType = unlockSource.planetUsageType;
+            chip.hideInCrafter = false;
+            chip.craftedInWorld = false;
+            chip.cantBeRecycled = false;
+            chip.tradeValue = 0;
+            chip.unlocksGroup = null;
+            chip.lootRecipeOnDeconstruct = false;
+            return chip;
+        }
+
         private static void Postfix(Load __state)
         {
             if (__state == null) return;
-            if (liveDefinition && liveDefinition != __state.Chip) UnityEngine.Object.Destroy(liveDefinition);
-            liveDefinition = __state.Chip;
-            if (GroupsHandler.GetGroupViaId(TransmissionPolicy.ChipId) is not GroupItem item ||
-                !ReferenceEquals(item.GetGroupData(), __state.Chip) ||
+            if (liveDefinition && liveDefinition != __state.OriginalChip) UnityEngine.Object.Destroy(liveDefinition);
+            if (liveUpgradeDefinition && liveUpgradeDefinition != __state.UpgradedChip)
+                UnityEngine.Object.Destroy(liveUpgradeDefinition);
+            liveDefinition = __state.OriginalChip;
+            liveUpgradeDefinition = __state.UpgradedChip;
+            originalChip = ResolveChip(liveDefinition, false);
+            upgradedChip = ResolveChip(liveUpgradeDefinition, true);
+            if (upgradedChip == null) return;
+            var speed3 = GroupsHandler.GetGroupViaId(TransmissionPolicy.Speed3Id) as GroupItem;
+            nativeSpeed4 = GroupsHandler.GetGroupViaId(TransmissionPolicy.Speed4Id) as GroupItem;
+            float ratio = 1f;
+            validCompensation = speed3 != null && nativeSpeed4 != null &&
+                TransmissionPolicy.TryCompensation(speed3.GetGroupValue(), nativeSpeed4.GetGroupValue(), out ratio);
+            if (!validCompensation)
+            {
+                ReportRegistrationIssue("Invalid T3/T4 speed bonuses. Four-speed mode is available.");
+                return;
+            }
+            Compensation = ratio;
+            log?.LogInfo($"Rover transmission five-speed limits ready. T3={speed3.GetGroupValue()}% " +
+                $"T4={nativeSpeed4.GetGroupValue()}% compensation={Compensation:0.####}");
+        }
+
+        private static GroupItem ResolveChip(GroupDataItem definition, bool upgrade)
+        {
+            if (!definition) return null;
+            if (GroupsHandler.GetGroupViaId(definition.id) is not GroupItem item ||
+                !ReferenceEquals(item.GetGroupData(), definition) ||
                 !ReferenceEquals(GroupsHandler.GetGroupFromHash(item.stableHashCode), item) ||
                 item.GetEquipableType() != TransmissionType ||
                 item.GetItemSubCategory() != DataConfig.ItemSubCategory.VehicleEquipment ||
                 !item.CanBeCraftedIn(DataConfig.CraftableIn.CraftVehicleT1) ||
-                !TransmissionPolicy.IsRecipe(item.GetRecipe()?.GetIngredientsGroupInRecipe().Select(group => group?.GetId()).ToArray()))
+                !TransmissionPolicy.IsRecipe(item.GetRecipe()?.GetIngredientsGroupInRecipe()
+                    .Select(group => group?.GetId()).ToArray(), upgrade))
             {
-                ReportRegistrationIssue("Native registration did not report the expected rover chip and recipe.");
-                return;
+                ReportRegistrationIssue($"Native registration did not report the expected item and recipe. ID={definition.id}");
+                return null;
             }
-            registered = true;
             registrations++;
-            log?.LogInfo($"Rover transmission chip registered at the vehicle station. Registrations={registrations}, issues={registrationIssues}.");
+            log?.LogInfo($"Rover transmission chip registered at the vehicle station. ID={definition.id} " +
+                $"registrations={registrations} issues={registrationIssues}");
+            return item;
         }
 
         private static Exception Finalizer(ref List<GroupData> ___groupsData, Load __state, Exception __exception)
@@ -251,11 +341,27 @@ internal static class TransmissionChip
                 ___groupsData = __state.Original;
                 if (__exception != null)
                 {
-                    registered = false;
+                    originalChip = upgradedChip = nativeSpeed4 = null;
+                    validCompensation = false;
+                    Compensation = 1f;
                     ReportRegistrationIssue("Native group load threw " + __exception.GetType().Name + ".");
                 }
             }
             return __exception;
+        }
+    }
+
+    [HarmonyPatch(typeof(UnlockedGroupsHandler), nameof(UnlockedGroupsHandler.IsGloballyUnlocked), new[] { typeof(Group) })]
+    private static class InheritSpeedUnlock
+    {
+        private static void Postfix(UnlockedGroupsHandler __instance, Group __0, ref bool __result)
+        {
+            if (upgradedChip == null || nativeSpeed4 == null || !ReferenceEquals(__0, upgradedChip)) return;
+            __result |= __instance.IsGloballyUnlocked(nativeSpeed4);
+            unlockChecks++;
+            if (previousGlobalUnlock == __result) return;
+            previousGlobalUnlock = __result;
+            log?.LogInfo($"Rover transmission T2 blueprint available={__result} unlock checks={unlockChecks}");
         }
     }
 
@@ -270,9 +376,14 @@ internal static class TransmissionChip
 
         private static bool Prefix(string __0, ref string __result)
         {
-            if (!registered) return true;
-            if (__0 == "GROUP_NAME_" + TransmissionPolicy.ChipId) __result = TransmissionPolicy.ChipName;
-            else if (__0 == "GROUP_DESC_" + TransmissionPolicy.ChipId) __result = TransmissionPolicy.ChipDescription;
+            if (originalChip != null && __0 == "GROUP_NAME_" + TransmissionPolicy.ChipId)
+                __result = TransmissionPolicy.ChipName;
+            else if (originalChip != null && __0 == "GROUP_DESC_" + TransmissionPolicy.ChipId)
+                __result = TransmissionPolicy.ChipDescription;
+            else if (upgradedChip != null && __0 == "GROUP_NAME_" + TransmissionPolicy.UpgradeId)
+                __result = TransmissionPolicy.UpgradeName;
+            else if (upgradedChip != null && __0 == "GROUP_DESC_" + TransmissionPolicy.UpgradeId)
+                __result = TransmissionPolicy.UpgradeDescription;
             else return true;
             return false;
         }
@@ -283,8 +394,10 @@ internal static class TransmissionChip
     {
         private static void Postfix(Group __instance, ref Sprite __result)
         {
-            if (registered && icon && TransmissionPolicy.IsChip(__instance.id) && ReferenceEquals(__instance.GetGroupData(), liveDefinition))
-                __result = icon;
+            if (originalChip != null && ReferenceEquals(__instance, originalChip) && OriginalIcon.Icon)
+                __result = OriginalIcon.Icon;
+            else if (upgradedChip != null && ReferenceEquals(__instance, upgradedChip) && UpgradeIcon.Icon)
+                __result = UpgradeIcon.Icon;
         }
     }
 

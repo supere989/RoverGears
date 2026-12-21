@@ -15,29 +15,42 @@ foreach (int keys in new[] { 0, 1, 2, 3 })
 }
 Console.WriteLine($"{count} shift input checks passed");
 
-int transmissionChecks = 0;
+int gearChecks = 0;
 void Check(bool pass, string name)
 {
     if (!pass) throw new Exception(name);
-    transmissionChecks++;
+    gearChecks++;
 }
 
-foreach (bool required in new[] { true, false })
-foreach (bool chip in new[] { true, false })
-foreach (string speed in new[] { null, "VehicleSpeed1", "VehicleSpeed2", "VehicleSpeed3", "VehicleSpeed4", "VehicleSpeed30", "vehiclespeed3" })
+// Native T3 gives +300%, and T4 gives +400%. Compare road speeds before rounding the HUD.
+int[] defaults = { 25, 50, 100, 125 };
+int[] t4Hud = { 20, 40, 80, 100, 125 };
+for (int position = 0; position < GearPolicy.FiveGears; position++)
 {
-    var fitted = TransmissionPolicy.Classify(chip ? TransmissionPolicy.ChipId : null) | TransmissionPolicy.Classify(speed);
-    bool ready = chip && (speed == "VehicleSpeed3" || speed == "VehicleSpeed4");
-    Check(TransmissionPolicy.CanShift(required, fitted) == (!required || ready), $"Requirement={required} chip={chip} speed={speed}");
-    Check((TransmissionPolicy.Missing(fitted) == "") == ready, "Missing equipment status agrees with gate");
+    int preset = defaults[GearPolicy.PresetIndex(position)];
+    float effective = GearPolicy.EffectivePercent(preset, position, GearPolicy.FiveGears, 400f / 500f);
+    Check(GearPolicy.DisplayPercent(effective) == t4Hud[position], $"T4 HUD gear {position + 1}");
+    Check(GearPolicy.AtlasRow(position, GearPolicy.FiveGears) == position + 4, "Five-speed selector row");
+    if (position < GearPolicy.Fifth)
+    {
+        Check(Math.Abs(5f * effective - 4f * preset) < 0.001f, "First four gears retain their T3 road speed");
+        Check(GearPolicy.EffectivePercent(preset, position, GearPolicy.FourGears, 0.8f) == preset, "Four-speed limits stay at the configured percent");
+        Check(GearPolicy.AtlasRow(position, GearPolicy.FourGears) == position, "Four-speed selector row");
+    }
+    else
+    {
+        Check(effective == 125f, "Fifth gear uses the full T4 bonus at the Overdrive preset");
+    }
 }
-
-Check(TransmissionPolicy.IsChip("RoverGearsTransmission1"), "Stable item ID");
-Check(!TransmissionPolicy.IsChip("VehicleSpeed1"), "Stock speed equipment does not enable gears");
-Check(!TransmissionPolicy.IsChip(null), "Empty inventory item does not enable gears");
-Check(!TransmissionPolicy.IsChip("rovergearstransmission1"), "Group ID is matched exactly");
-Check(TransmissionPolicy.IsRecipe(new[] { "Silicon", "Magnesium", "Aluminium" }), "Vehicle station recipe");
-Check(!TransmissionPolicy.IsRecipe(new[] { "Silicon", "Silicon", "Aluminium" }), "Missing magnesium");
-Check(!TransmissionPolicy.IsRecipe(new[] { "Silicon", "Magnesium" }), "Missing aluminium");
-Check(!TransmissionPolicy.IsRecipe(null), "Unregistered recipe");
-Console.WriteLine($"{transmissionChecks} transmission policy checks passed");
+Check(Math.Abs(GearPolicy.EffectivePercent(117, GearPolicy.Overdrive, GearPolicy.FiveGears, 3f / 4f) - 87.75f) < 0.001f,
+    "Adjust compensation from live bonuses and custom percentages");
+Check(GearPolicy.DisplayPercent(87.5f) == 88, "HUD rounds the effective limit");
+Check(GearPolicy.ClampGear(GearPolicy.Fifth + 1, GearPolicy.FiveGears) == GearPolicy.Fifth, "Shift up stops at gear five");
+Check(GearPolicy.ClampGear(-1, GearPolicy.FiveGears) == 0, "Shift down stops at gear one");
+Check(GearPolicy.ClampGear(GearPolicy.Fifth, GearPolicy.FourGears) == GearPolicy.Overdrive, "Downgrade clamps stale fifth before calculating limits");
+Check(GearPolicy.EntryGear(GearPolicy.Fifth, 0, GearPolicy.FourGears) == GearPolicy.Overdrive, "Reentering a four-speed rover clamps remembered fifth");
+Check(GearPolicy.EntryGear(GearPolicy.Fifth, 0, GearPolicy.FiveGears) == GearPolicy.Fifth, "Reentering a five-speed rover restores remembered fifth");
+Check(GearPolicy.EntryGear(null, 1, GearPolicy.FiveGears) == 1, "Five-speed rover honors the configured starting gear");
+Check(GearPolicy.EntryGear(null, 9, GearPolicy.FiveGears) == GearPolicy.Full, "Invalid starting setting uses Full");
+Console.WriteLine($"{gearChecks} gear policy checks passed");
+TransmissionTests.Run();

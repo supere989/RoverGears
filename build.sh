@@ -18,10 +18,13 @@ done
 out=${ROVER_BUILD_DIR:-build}
 mkdir -p "$out"
 # Unity's raw texture origin is at the bottom left. Render at twice HUD resolution.
-rsvg-convert -w 760 -h 840 src/selector.svg | magick png:- -flip -depth 8 "rgba:$out/selector.rgba"
-[[ $(wc -c < "$out/selector.rgba") == 2553600 ]]
+rsvg-convert -w 760 -h 1740 src/selector.svg | magick png:- -flip -depth 8 "rgba:$out/selector.rgba"
+[[ $(wc -c < "$out/selector.rgba") == 5289600 ]]
 rsvg-convert -w 128 -h 128 src/chip.svg | magick png:- -flip -depth 8 "rgba:$out/chip.rgba"
 [[ $(wc -c < "$out/chip.rgba") == 65536 ]]
+rsvg-convert -w 128 -h 128 src/chip2.svg | magick png:- -flip -depth 8 "rgba:$out/chip2.rgba"
+[[ $(wc -c < "$out/chip2.rgba") == 65536 ]]
 dotnet "$compiler" -nologo -noconfig -nostdlib+ -langversion:latest -optimize+ -deterministic+ -target:library -out:"$out/RoverGears.dll" "${refs[@]}" \
-    -resource:"$out/selector.rgba",RoverSelector -resource:"$out/chip.rgba",RoverChip src/*.cs
+    -resource:"$out/selector.rgba",RoverSelector -resource:"$out/chip.rgba",RoverChip \
+    -resource:"$out/chip2.rgba",RoverChip2 src/*.cs
 echo "Built $out/RoverGears.dll"

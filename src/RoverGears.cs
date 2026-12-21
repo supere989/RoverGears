@@ -16,9 +16,10 @@ using System.Threading.Tasks;
 public sealed class RoverGears : BaseUnityPlugin
 {
     const string Id = "local.planetcrafter.rovergears";
-    const int Full = 2;
+    const int AtlasWidth = 380, AtlasHeight = 870, SelectorHeight = 90, AtlasScale = 2;
+    const int AtlasBytes = AtlasWidth * AtlasHeight * AtlasScale * AtlasScale * 4;
     public enum Gear { Low, Trail, Full, Overdrive }
-    readonly ConfigEntry<int>[] percentages = new ConfigEntry<int>[4];
+    readonly ConfigEntry<int>[] percentages = new ConfigEntry<int>[GearPolicy.FourGears];
     ConfigEntry<bool> active, remember, showGear, requireTransmissionChip;
     RectTransform panel;
     RawImage selector;
@@ -26,7 +27,7 @@ public sealed class RoverGears : BaseUnityPlugin
     Task<byte[]> loading;
     Texture2D atlas;
     bool atlasFailed;
-    int shownGear = -1, shownLimit, panelBuilds, panelUpdates, panelMisses;
+    int shownGear = -1, shownGearCount, shownLimit, panelBuilds, panelUpdates, panelMisses;
     float retryAt;
     ConfigEntry<Gear> starting;
     ConfigEntry<float> duration;
@@ -41,7 +42,7 @@ public sealed class RoverGears : BaseUnityPlugin
     ActionTakeControl driver;
     VehicleController rover;
     OwnershipSwitcher owner;
-    int gear = Full, shifts, limited, missed;
+    int gear = GearPolicy.Full, gearCount, modeTransitions, shifts, limited, missed;
 
     void Awake()
     {
@@ -51,7 +52,7 @@ public sealed class RoverGears : BaseUnityPlugin
             "Normal shifts up on scroll up and down on scroll down. Inverted swaps them. Off keeps keyboard shifting only.");
         active = Config.Bind("General", "Enabled", true, "Turn off to restore stock driving immediately.");
         requireTransmissionChip = Config.Bind("General", "RequireTransmissionChip", true,
-            "Require both the Rover Transmission microchip and T3 or T4 Speed Increase on the same rover. Turn off to enable gears on all rovers.");
+            "Require transmission equipment for shifting. Turn off to enable four gears on all rovers. Five gears always require the five-speed chip and T4 Speed Increase.");
         starting = Config.Bind("General", "StartingGear", Gear.Full, "Gear on entry when no previous gear is remembered.");
         remember = Config.Bind("General", "RememberLastGear", false, "Reuse the last gear between drives this session. Turn off to forget it.");
         showGear = Config.Bind("HUD", "ShowGearIndicator", true, "Keep the gear position and speed limit above health while driving.");
@@ -60,7 +61,7 @@ public sealed class RoverGears : BaseUnityPlugin
         int[] defaults = { 25, 50, 100, 125 };
         for (int i = 0; i < percentages.Length; i++)
             percentages[i] = Config.Bind("Speed", (Gear)i + "Percent", defaults[i],
-                new ConfigDescription("Percent of upgraded forward speed. Applies immediately.", new AcceptableValueRange<int>(1, 200)));
+                new ConfigDescription("Percent of upgraded forward speed. On the five-speed transmission, gears 1–4 match T3 speed and Max uses the Overdrive percentage with T4 speed.", new AcceptableValueRange<int>(1, 200)));
         remember.SettingChanged += (_, __) => lastGear = null;
         active.SettingChanged += (_, __) => { ClearDriver(); lastGear = null; };
         Config.SettingChanged += (_, e) => Logger.LogInfo($"Setting {e.ChangedSetting.Definition.Key}={e.ChangedSetting.BoxedValue}");
@@ -98,9 +99,12 @@ public sealed class RoverGears : BaseUnityPlugin
         float stock = vehicle.maxSpeedForward;
         var m = mod;
         if (!m || !m.isActiveAndEnabled || !m.active.Value || !m.driving || m.rover != vehicle || !m.driver || !m.driver.isActiveAndEnabled ||
-            !m.owner || !m.owner.IsSpawned || !m.owner.IsOwner || !m.HasTransmission(vehicle)) return stock;
-        int percent = m.percentages[m.gear].Value;
-        if (percent == 100) return stock;
+            !m.owner || !m.owner.IsSpawned || !m.owner.IsOwner) return stock;
+        int availableGears = TransmissionChip.GearCount(vehicle, m.requireTransmissionChip.Value);
+        if (availableGears == 0) return stock;
+        int selected = GearPolicy.ClampGear(m.gear, availableGears);
+        float percent = m.LimitPercent(selected, availableGears);
+        if (percent == 100f) return stock;
         m.limited++;
         return stock * (percent / 100f);
     }
@@ -122,10 +126,11 @@ public sealed class RoverGears : BaseUnityPlugin
             owner = seat.GetComponentInParent<OwnershipSwitcher>();
         }
         if (!owner || !owner.IsSpawned || !owner.IsOwner) { ClearDriver(); return; }
-        var fitted = TransmissionChip.Fitted(vehicle);
-        if (!TransmissionPolicy.CanShift(requireTransmissionChip.Value, fitted))
+        int availableGears = TransmissionChip.GearCount(vehicle, requireTransmissionChip.Value);
+        if (availableGears == 0)
         {
             StopShifting();
+            var fitted = TransmissionChip.Fitted(vehicle);
             if (lastBlocked != fitted)
             {
                 lastBlocked = fitted;
@@ -135,12 +140,16 @@ public sealed class RoverGears : BaseUnityPlugin
             return;
         }
         lastBlocked = null;
-        if (!driving)
+        if (!driving || gearCount != availableGears)
         {
-            int start = (int)starting.Value;
-            gear = lastGear ?? (start >= 0 && start < percentages.Length ? start : Full);
+            gear = driving
+                ? GearPolicy.ClampGear(gear, availableGears)
+                : GearPolicy.EntryGear(lastGear, (int)starting.Value, availableGears);
+            gearCount = availableGears;
             driving = true;
-            Logger.LogInfo($"Driving in {(Gear)gear} {percentages[gear].Value}%");
+            modeTransitions++;
+            Logger.LogInfo($"Driving in gear {gear + 1}/{gearCount} {GearName(gear)} {DisplayedLimit(gear, gearCount)}%. " +
+                $"Compensation={(gearCount == GearPolicy.FiveGears ? TransmissionChip.Compensation : 1f):0.000} modeTransitions={modeTransitions}");
         }
         if (!Application.isFocused || Time.timeScale <= 0f || inputFrame == Time.frameCount) return;
         inputFrame = Time.frameCount;
@@ -162,7 +171,7 @@ public sealed class RoverGears : BaseUnityPlugin
             if (delta != 0f) wheelIgnored++;
             return;
         }
-        int next = Mathf.Clamp(gear + direction, 0, percentages.Length - 1);
+        int next = GearPolicy.ClampGear(gear + direction, gearCount);
         if (delta != 0f)
         {
             if (next == gear) { wheelIgnored++; return; }
@@ -170,7 +179,7 @@ public sealed class RoverGears : BaseUnityPlugin
         }
         if (next != gear) shifts++;
         gear = next;
-        string text = $"Rover  {gear + 1} / 4    {(Gear)gear} {percentages[gear].Value}%";
+        string text = $"Rover  {gear + 1} / {gearCount}    {GearName(gear)} {DisplayedLimit(gear, gearCount)}%";
         if (duration.Value > 0f)
         try
         {
@@ -192,8 +201,14 @@ public sealed class RoverGears : BaseUnityPlugin
             ClearDriver();
     }
 
-    bool HasTransmission(VehicleController vehicle) =>
-        TransmissionPolicy.CanShift(requireTransmissionChip.Value, TransmissionChip.Fitted(vehicle));
+    static string GearName(int selected) => selected == GearPolicy.Fifth ? "MAX" : ((Gear)selected).ToString();
+
+    float LimitPercent(int selected, int availableGears) =>
+        GearPolicy.EffectivePercent(percentages[GearPolicy.PresetIndex(selected)].Value,
+            selected, availableGears, TransmissionChip.Compensation);
+
+    int DisplayedLimit(int selected, int availableGears) =>
+        GearPolicy.DisplayPercent(LimitPercent(selected, availableGears));
 
     static RectTransform Element(Transform parent, string name, float x, float y, float width, float height)
     {
@@ -210,9 +225,9 @@ public sealed class RoverGears : BaseUnityPlugin
     static byte[] ReadAtlas()
     {
         using var stream = typeof(RoverGears).Assembly.GetManifestResourceStream("RoverSelector");
-        if (stream == null || stream.Length != 760 * 840 * 4)
+        if (stream == null || stream.Length != AtlasBytes)
             throw new InvalidOperationException("Invalid gear indicator asset.");
-        var pixels = new byte[760 * 840 * 4];
+        var pixels = new byte[AtlasBytes];
         for (int offset = 0; offset < pixels.Length;)
         {
             int n = stream.Read(pixels, offset, pixels.Length - offset);
@@ -231,11 +246,11 @@ public sealed class RoverGears : BaseUnityPlugin
         try
         {
             var pixels = loading.GetAwaiter().GetResult();
-            atlas = new Texture2D(760, 840, TextureFormat.RGBA32, false);
+            atlas = new Texture2D(AtlasWidth * AtlasScale, AtlasHeight * AtlasScale, TextureFormat.RGBA32, false);
             atlas.wrapMode = TextureWrapMode.Clamp;
             atlas.LoadRawTextureData(pixels);
             atlas.Apply(false, true);
-            Logger.LogInfo("Transparent selector ready. Four gears, live speed limit.");
+            Logger.LogInfo("Transparent selector ready for four- and five-speed transmissions.");
             return true;
         }
         catch (Exception e)
@@ -260,7 +275,7 @@ public sealed class RoverGears : BaseUnityPlugin
 
     void BuildPanel(RectTransform parent)
     {
-        panel = Element(parent, "RoverGears.Indicator", 0, 0, 380, 90);
+        panel = Element(parent, "RoverGears.Indicator", 0, 0, AtlasWidth, SelectorHeight);
         panel.localScale = Vector3.one * 0.75f;
         panel.gameObject.SetActive(false);
         panel.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
@@ -271,17 +286,20 @@ public sealed class RoverGears : BaseUnityPlugin
         panelBuilds++;
     }
 
-    void ShowSelection(int limit)
+    void ShowSelection(int selected, int availableGears, int limit)
     {
         // Rows are in driving order. The bottom strip holds 0–9 and the percent sign.
-        selector.uvRect = new Rect(0, (330 - 90 * gear) / 420f, 1, 90 / 420f);
+        int row = GearPolicy.AtlasRow(selected, availableGears);
+        selector.uvRect = new Rect(0, (AtlasHeight - SelectorHeight * (row + 1)) / (float)AtlasHeight,
+            1, SelectorHeight / (float)AtlasHeight);
         for (int i = 0; i < digits.Length; i++)
         {
             bool visible = i <= 1 || limit > 0;
             digits[i].gameObject.SetActive(visible);
             if (!visible) continue;
             int glyph = i == 0 ? 10 : limit % 10;
-            digits[i].uvRect = new Rect((34 * glyph + 1) / 380f, 8 / 420f, 32 / 380f, 44 / 420f);
+            digits[i].uvRect = new Rect((34 * glyph + 1) / (float)AtlasWidth, 8f / AtlasHeight,
+                32f / AtlasWidth, 44f / AtlasHeight);
             if (i != 0) limit /= 10;
         }
     }
@@ -293,7 +311,8 @@ public sealed class RoverGears : BaseUnityPlugin
 
     void LateUpdate()
     {
-        if (!driving || !HasTransmission(rover) || !showGear.Value || Time.timeScale <= 0 || Time.unscaledTime < retryAt)
+        int availableGears = driving ? TransmissionChip.GearCount(rover, requireTransmissionChip.Value) : 0;
+        if (availableGears == 0 || !showGear.Value || Time.timeScale <= 0 || Time.unscaledTime < retryAt)
         {
             HidePanel();
             return;
@@ -326,14 +345,16 @@ public sealed class RoverGears : BaseUnityPlugin
             var top = icon.TransformPoint(new Vector3(icon.rect.center.x, icon.rect.yMax, 0));
             var point = hud.rectTransformGauges.InverseTransformPoint(top) + new Vector3(-31.5f, 17f, 0);
             if (panel.localPosition != point) panel.localPosition = point;
-            int limit = percentages[gear].Value;
-            if (shownGear != gear || shownLimit != limit)
+            int selected = GearPolicy.ClampGear(gear, availableGears);
+            int limit = DisplayedLimit(selected, availableGears);
+            if (shownGear != selected || shownGearCount != availableGears || shownLimit != limit)
             {
-                ShowSelection(limit);
-                shownGear = gear;
+                ShowSelection(selected, availableGears, limit);
+                shownGear = selected;
+                shownGearCount = availableGears;
                 shownLimit = limit;
                 panelUpdates++;
-                Logger.LogInfo($"Gear indicator: {gear + 1}/4 {(Gear)gear} {limit}% builds={panelBuilds} updates={panelUpdates} misses={panelMisses}");
+                Logger.LogInfo($"Gear indicator: {selected + 1}/{availableGears} {GearName(selected)} {limit}% builds={panelBuilds} updates={panelUpdates} misses={panelMisses}");
             }
             if (!panel.gameObject.activeSelf) panel.gameObject.SetActive(true);
         }
@@ -352,10 +373,11 @@ public sealed class RoverGears : BaseUnityPlugin
         if (driving)
         {
             if (remember.Value) lastGear = gear;
-            Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses} wheelInputs={wheelInputs} wheelShifts={wheelShifts} wheelIgnored={wheelIgnored}");
+            Logger.LogInfo($"Shifting stopped. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses} wheelInputs={wheelInputs} wheelShifts={wheelShifts} wheelIgnored={wheelIgnored}");
         }
         driving = false;
-        gear = Full;
+        gear = GearPolicy.Full;
+        gearCount = 0;
     }
 
     void ClearDriver()

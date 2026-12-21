@@ -2,6 +2,8 @@
 
 ## 1.2.0 — Local preview
 
+- T4 Speed Increase unlocks a five-speed replacement transmission. Craft it with the original transmission chip and one Aluminium. Gears 1–4 preserve T3 road speeds and fifth uses the T4 bonus.
+
 - Added a craftable Rover Transmission microchip. Equip it alongside T3 or T4 Speed Increase on the same rover to use the shifter. F7 can bypass both requirements.
 
 - Added mouse wheel shifting with Normal, Inverted and Off modes under Controls. Both keyboard bindings remain available.
