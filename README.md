@@ -14,7 +14,7 @@ Install with r2modman and start the game modded. For a manual installation, inst
 
 While driving with menus closed, press **[** to downshift or **]** to upshift. A brief HUD message shows the selected gear. By default each drive starts in Full.
 
-The gear indicator above health shows your gear number, name and forward limit. The highlighted segment marks your position among the four gears. Toggle it with **F7 → Rover Gears → HUD → ShowGearIndicator**. The brief shift message has its own timer.
+The transparent shifter above health highlights the selected numbered tab and shows the gear name and configured forward limit. Overdrive lights up orange. Toggle it with **F7 → Rover Gears → HUD → ShowGearIndicator**. The brief shift message has its own timer.
 
 | Low | Trail | Full | Overdrive |
 | ---: | ---: | ---: | ---: |
@@ -43,7 +43,7 @@ Built against The Planet Crafter 2.210. Shifting requires local control of the r
 
 ## Build from source
 
-Clone the [repository](https://github.com/supere989/RoverGears) and run the following from its root in Bash with the .NET 8 SDK installed. Supply the paths to your own game and BepInEx installations.
+Clone the [repository](https://github.com/supere989/RoverGears) and run the following from its root in Bash with the .NET 8 SDK, rsvg-convert, ImageMagick 7 and DejaVu Sans installed. Supply the paths to your own game and BepInEx installations.
 
 ```bash
 bash build.sh "/path/to/The Planet Crafter/Planet Crafter_Data/Managed" "/path/to/BepInEx/core"

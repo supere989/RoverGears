@@ -2,7 +2,7 @@
 
 ## 1.2.0 — Local preview
 
-- Added a persistent four-position gear indicator above health while driving. The indicator follows the game's gauge layout and hides when you exit the rover or open a menu.
+- Added a transparent shifter above health with four numbered tabs, a gear name and a live percentage. The selector follows the gauge layout and hides when you exit the rover or open a menu.
 - Added ShowGearIndicator under HUD. The shift notification timer remains independent.
 
 ## 1.1.0 — 2026-12-21

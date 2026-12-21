@@ -9,7 +9,7 @@ using SpaceCraft;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using TMPro;
+using System.Threading.Tasks;
 
 [BepInPlugin(Id, "Rover Gears", "1.2.0")]
 [HarmonyPatch]
@@ -21,8 +21,11 @@ public sealed class RoverGears : BaseUnityPlugin
     readonly ConfigEntry<int>[] percentages = new ConfigEntry<int>[4];
     ConfigEntry<bool> active, remember, showGear;
     RectTransform panel;
-    TextMeshProUGUI label;
-    readonly Image[] positions = new Image[4];
+    RawImage selector;
+    readonly RawImage[] digits = new RawImage[4];
+    Task<byte[]> loading;
+    Texture2D atlas;
+    bool atlasFailed;
     int shownGear = -1, shownLimit, panelBuilds, panelUpdates, panelMisses;
     float retryAt;
     ConfigEntry<Gear> starting;
@@ -160,31 +163,83 @@ public sealed class RoverGears : BaseUnityPlugin
         return rect;
     }
 
-    static Image Tint(RectTransform rect, Color color)
+    static byte[] ReadAtlas()
     {
-        var image = rect.gameObject.AddComponent<Image>();
+        using var stream = typeof(RoverGears).Assembly.GetManifestResourceStream("RoverSelector");
+        if (stream == null || stream.Length != 760 * 840 * 4)
+            throw new InvalidOperationException("Invalid gear indicator asset.");
+        var pixels = new byte[760 * 840 * 4];
+        for (int offset = 0; offset < pixels.Length;)
+        {
+            int n = stream.Read(pixels, offset, pixels.Length - offset);
+            if (n == 0) throw new InvalidOperationException("Incomplete gear indicator asset.");
+            offset += n;
+        }
+        return pixels;
+    }
+
+    bool AtlasReady()
+    {
+        if (atlas) return true;
+        if (atlasFailed) return false;
+        if (loading == null) loading = Task.Run(ReadAtlas);
+        if (!loading.IsCompleted) return false;
+        try
+        {
+            var pixels = loading.GetAwaiter().GetResult();
+            atlas = new Texture2D(760, 840, TextureFormat.RGBA32, false);
+            atlas.wrapMode = TextureWrapMode.Clamp;
+            atlas.LoadRawTextureData(pixels);
+            atlas.Apply(false, true);
+            Logger.LogInfo("Transparent selector ready. Four gears, live speed limit.");
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (atlas) Destroy(atlas);
+            atlas = null;
+            atlasFailed = true;
+            panelMisses++;
+            Logger.LogError("Gear indicator asset failed: " + e.Message);
+            return false;
+        }
+        finally { loading = null; }
+    }
+
+    RawImage Layer(RectTransform rect)
+    {
+        var image = rect.gameObject.AddComponent<RawImage>();
         image.raycastTarget = false;
-        image.color = color;
+        image.texture = atlas;
         return image;
     }
 
-    void BuildPanel(RectTransform parent, TMP_FontAsset font)
+    void BuildPanel(RectTransform parent)
     {
-        panel = Element(parent, "RoverGears.Indicator", 0, 0, 240, 42);
+        panel = Element(parent, "RoverGears.Indicator", 0, 0, 380, 90);
+        panel.localScale = Vector3.one * 0.75f;
         panel.gameObject.SetActive(false);
         panel.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-        Tint(panel, new Color(0.02f, 0.08f, 0.12f, 0.77f));
-        for (int i = 0; i < positions.Length; i++)
-            positions[i] = Tint(Element(panel, "Position " + (i + 1), 6 + 58 * i, 3, 54, 4), Color.white);
-        label = Element(panel, "Gear", 6, 8, 228, 32).gameObject.AddComponent<TextMeshProUGUI>();
-        label.raycastTarget = false;
-        label.font = font;
-        label.alignment = TextAlignmentOptions.Center;
-        label.enableAutoSizing = true;
-        label.fontSizeMin = 12;
-        label.fontSizeMax = 20;
+        selector = Layer(panel);
+        for (int i = 0; i < digits.Length; i++)
+            digits[i] = Layer(Element(panel, "Limit " + i, i == 0 ? 337 : 331 - 21 * i, 1, 32, 44));
         shownGear = -1;
         panelBuilds++;
+    }
+
+    void ShowSelection(int limit)
+    {
+        // Rows are in driving order. The bottom strip holds 0–9 and the percent sign.
+        selector.uvRect = new Rect(0, (330 - 90 * gear) / 420f, 1, 90 / 420f);
+        for (int i = 0; i < digits.Length; i++)
+        {
+            bool visible = i <= 1 || limit > 0;
+            digits[i].gameObject.SetActive(visible);
+            if (!visible) continue;
+            int glyph = i == 0 ? 10 : limit % 10;
+            digits[i].uvRect = new Rect((34 * glyph + 1) / 380f, 8 / 420f, 32 / 380f, 44 / 420f);
+            if (i != 0) limit /= 10;
+        }
     }
 
     void HidePanel()
@@ -205,7 +260,7 @@ public sealed class RoverGears : BaseUnityPlugin
             var windows = Managers.GetManager<WindowsHandler>();
             var health = PlayerGaugeHealth.Instance;
             var icon = health && health.iconImage ? health.iconImage.transform as RectTransform : null;
-            if (!hud || !hud.rectTransformGauges || !icon || !hud.hoverText || !hud.hoverText.font)
+            if (!hud || !hud.rectTransformGauges || !icon)
             {
                 HidePanel();
                 retryAt = Time.unscaledTime + 1f;
@@ -218,25 +273,23 @@ public sealed class RoverGears : BaseUnityPlugin
                 return;
             }
             // The health icon blinks at low health. Use its geometry, never its visibility.
+            if (!AtlasReady()) return;
             if (!panel || panel.parent != hud.rectTransformGauges)
             {
                 if (panel) Destroy(panel.gameObject);
-                BuildPanel(hud.rectTransformGauges, hud.hoverText.font);
+                BuildPanel(hud.rectTransformGauges);
             }
-            var topLeft = icon.TransformPoint(new Vector3(icon.rect.xMin, icon.rect.yMax, 0));
-            var point = hud.rectTransformGauges.InverseTransformPoint(topLeft) + Vector3.up * 12f;
+            var top = icon.TransformPoint(new Vector3(icon.rect.center.x, icon.rect.yMax, 0));
+            var point = hud.rectTransformGauges.InverseTransformPoint(top) + new Vector3(-31.5f, 17f, 0);
             if (panel.localPosition != point) panel.localPosition = point;
             int limit = percentages[gear].Value;
             if (shownGear != gear || shownLimit != limit)
             {
-                label.text = $"{gear + 1}/4   {(Gear)gear}   {limit}%";
-                for (int i = 0; i < positions.Length; i++)
-                    positions[i].color = i != gear ? new Color(1, 1, 1, 0.32f) :
-                        gear == (int)Gear.Overdrive ? new Color(1, 0.55f, 0.22f) : new Color(0.33f, 0.95f, 0.9f);
+                ShowSelection(limit);
                 shownGear = gear;
                 shownLimit = limit;
                 panelUpdates++;
-                Logger.LogInfo($"Gear indicator: {label.text} builds={panelBuilds} updates={panelUpdates} misses={panelMisses}");
+                Logger.LogInfo($"Gear indicator: {gear + 1}/4 {(Gear)gear} {limit}% builds={panelBuilds} updates={panelUpdates} misses={panelMisses}");
             }
             if (!panel.gameObject.activeSelf) panel.gameObject.SetActive(true);
         }
@@ -269,5 +322,6 @@ public sealed class RoverGears : BaseUnityPlugin
     void OnDestroy()
     {
         if (panel) Destroy(panel.gameObject);
+        if (atlas) Destroy(atlas);
     }
 }

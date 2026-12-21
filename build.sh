@@ -15,6 +15,10 @@ for file in "$managed"/{mscorlib,netstandard,System,System.Core,Assembly-CSharp,
     [[ -f "$file" ]] || { echo "Missing reference: $file" >&2; exit 1; }
     refs+=("-r:$file")
 done
-mkdir -p build
-dotnet "$compiler" -nologo -noconfig -nostdlib+ -langversion:latest -optimize+ -deterministic+ -target:library -out:build/RoverGears.dll "${refs[@]}" src/RoverGears.cs
-echo "Built build/RoverGears.dll"
+out=${ROVER_BUILD_DIR:-build}
+mkdir -p "$out"
+# Unity's raw texture origin is at the bottom left. Render at twice HUD resolution.
+rsvg-convert -w 760 -h 840 src/selector.svg | magick png:- -flip -depth 8 "rgba:$out/selector.rgba"
+[[ $(wc -c < "$out/selector.rgba") == 2553600 ]]
+dotnet "$compiler" -nologo -noconfig -nostdlib+ -langversion:latest -optimize+ -deterministic+ -target:library -out:"$out/RoverGears.dll" "${refs[@]}" -resource:"$out/selector.rgba",RoverSelector src/RoverGears.cs
+echo "Built $out/RoverGears.dll"
