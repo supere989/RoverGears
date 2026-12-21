@@ -22,9 +22,15 @@ void Check(bool pass, string name)
     transmissionChecks++;
 }
 
-foreach (bool needsChip in new[] { true, false })
-foreach (bool equipped in new[] { true, false })
-    Check(TransmissionPolicy.CanShift(needsChip, equipped) == (equipped || !needsChip), "Chip requirement and bypass");
+foreach (bool required in new[] { true, false })
+foreach (bool chip in new[] { true, false })
+foreach (string speed in new[] { null, "VehicleSpeed1", "VehicleSpeed2", "VehicleSpeed3", "VehicleSpeed4", "VehicleSpeed30", "vehiclespeed3" })
+{
+    var fitted = TransmissionPolicy.Classify(chip ? TransmissionPolicy.ChipId : null) | TransmissionPolicy.Classify(speed);
+    bool ready = chip && (speed == "VehicleSpeed3" || speed == "VehicleSpeed4");
+    Check(TransmissionPolicy.CanShift(required, fitted) == (!required || ready), $"Requirement={required} chip={chip} speed={speed}");
+    Check((TransmissionPolicy.Missing(fitted) == "") == ready, "Missing equipment status agrees with gate");
+}
 
 Check(TransmissionPolicy.IsChip("RoverGearsTransmission1"), "Stable item ID");
 Check(!TransmissionPolicy.IsChip("VehicleSpeed1"), "Stock speed equipment does not enable gears");

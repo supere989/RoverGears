@@ -2,7 +2,7 @@
 
 ## 1.2.0 — Local preview
 
-- Added a craftable Rover Transmission microchip for the vehicle equipment panel. F7 lets players keep the earlier behavior across all rovers.
+- Added a craftable Rover Transmission microchip. Equip it alongside T3 or T4 Speed Increase on the same rover to use the shifter. F7 can bypass both requirements.
 
 - Added mouse wheel shifting with Normal, Inverted and Off modes under Controls. Both keyboard bindings remain available.
 

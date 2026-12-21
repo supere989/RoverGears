@@ -30,7 +30,7 @@ internal static class TransmissionChip
     {
         internal VehicleEquipment Component;
         internal Inventory Inventory;
-        internal bool Fitted;
+        internal TransmissionPolicy.Equipment Fitted;
     }
 
     internal static void Initialize(ManualLogSource logger)
@@ -77,9 +77,10 @@ internal static class TransmissionChip
         }
     }
 
-    internal static bool IsFitted(VehicleController vehicle)
+    internal static TransmissionPolicy.Equipment Fitted(VehicleController vehicle)
     {
-        return registered && vehicle && Equipment.TryGetValue(vehicle, out var entry) && entry.Component && entry.Fitted;
+        return registered && vehicle && Equipment.TryGetValue(vehicle, out var entry) && entry.Component
+            ? entry.Fitted : TransmissionPolicy.Equipment.None;
     }
 
     private static void RefreshEquipment(VehicleEquipment component, Inventory inventory, bool initial)
@@ -103,17 +104,16 @@ internal static class TransmissionChip
             entry.Inventory = inventory;
             equipmentLinks++;
         }
-        bool fitted = false;
+        var fitted = TransmissionPolicy.Equipment.None;
         foreach (var item in inventory.GetInsideWorldObjects())
         {
-            if (!TransmissionPolicy.IsChip(item?.GetGroup()?.GetId())) continue;
-            fitted = true;
-            break;
+            fitted |= TransmissionPolicy.Classify(item?.GetGroup()?.GetId());
+            if (fitted == TransmissionPolicy.Equipment.Ready) break;
         }
         if (fitted == entry.Fitted) return;
         entry.Fitted = fitted;
         equipmentUpdates++;
-        log?.LogInfo($"Rover transmission chip {(fitted ? "equipped" : "removed")}. Equipment links={equipmentLinks}, chip changes={equipmentUpdates}.");
+        log?.LogInfo($"Rover transmission equipment={fitted} links={equipmentLinks} changes={equipmentUpdates}");
     }
 
     [HarmonyPatch(typeof(VehicleEquipment), "CheckInventory")]
@@ -130,7 +130,7 @@ internal static class TransmissionChip
     {
         private static void Postfix(VehicleEquipment __instance, Inventory ____equipment, WorldObject __0, bool __2)
         {
-            if (!__2 && TransmissionPolicy.IsChip(__0?.GetGroup()?.GetId()))
+            if (!__2 && TransmissionPolicy.Classify(__0?.GetGroup()?.GetId()) != TransmissionPolicy.Equipment.None)
                 RefreshEquipment(__instance, ____equipment, false);
         }
     }

@@ -13,10 +13,10 @@ Install with r2modman and start the game modded. For a manual installation, inst
 ## Microchip - Rover Transmission
 
 1. At the vehicle crafting station, craft **Microchip - Rover Transmission** with **1 Silicon, 1 Magnesium and 1 Aluminium**.
-2. Open the rover's equipment panel and install the chip in a free equipment slot. Carrying it in your backpack or the rover's cargo does not activate it.
+2. Equip both the transmission chip and **T3 or T4 Speed Increase** on the same rover. Items in your backpack or the cargo hold do not count.
 3. Take the driver's seat. The shifter above health shows the current gear. Speed upgrades still apply before the selected limit.
 
-Each rover needs its own chip by default. Removing it restores the rover's usual driving controls. To use the earlier behavior on all rovers, turn off **F7 → Rover Gears → General → RequireTransmissionChip**.
+Removing either item hides the shifter and restores normal driving. To bypass both equipment requirements on all rovers, turn off **F7 → Rover Gears → General → RequireTransmissionChip**.
 
 **Shared worlds** — Use the same chip-enabled version on the host and all clients. A client without the item definition may fail to load it. Multiplayer needs live testing.
 

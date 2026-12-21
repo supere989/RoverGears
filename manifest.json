@@ -2,7 +2,7 @@
   "name": "RoverGears",
   "version_number": "1.2.0",
   "website_url": "https://github.com/supere989/RoverGears",
-  "description": "Craft a transmission microchip to unlock four rover gears, mouse wheel shifting, a gear indicator and live F7 settings.",
+  "description": "Equip the Rover Transmission microchip with T3 or T4 Speed Increase for four gears, wheel shifting and a gear indicator. Includes F7 settings.",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2305"
   ]
