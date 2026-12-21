@@ -11,7 +11,7 @@ sdk=$(dotnet --list-sdks | awk '$1 ~ /^8\./ { v=$1; path=$0; sub(/^[^[]*\[/,"",p
 compiler="$sdk/Roslyn/bincore/csc.dll"
 [[ -f "$compiler" ]] || { echo "Install the .NET 8 SDK to build Rover Gears." >&2; exit 1; }
 refs=()
-for file in "$managed"/{mscorlib,netstandard,System,System.Core,Assembly-CSharp,EVP5,Unity.Netcode.Runtime,Unity.InputSystem,UnityEngine,UnityEngine.CoreModule,UnityEngine.PhysicsModule}.dll "$core"/{0Harmony,BepInEx}.dll; do
+for file in "$managed"/{mscorlib,netstandard,System,System.Core,Assembly-CSharp,EVP5,Unity.Netcode.Runtime,Unity.InputSystem,UnityEngine,UnityEngine.CoreModule,UnityEngine.PhysicsModule,UnityEngine.UI,UnityEngine.UIModule,UnityEngine.TextRenderingModule,Unity.TextMeshPro}.dll "$core"/{0Harmony,BepInEx}.dll; do
     [[ -f "$file" ]] || { echo "Missing reference: $file" >&2; exit 1; }
     refs+=("-r:$file")
 done

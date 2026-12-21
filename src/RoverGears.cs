@@ -8,8 +8,10 @@ using HarmonyLib;
 using SpaceCraft;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using TMPro;
 
-[BepInPlugin(Id, "Rover Gears", "1.1.0")]
+[BepInPlugin(Id, "Rover Gears", "1.2.0")]
 [HarmonyPatch]
 public sealed class RoverGears : BaseUnityPlugin
 {
@@ -17,7 +19,12 @@ public sealed class RoverGears : BaseUnityPlugin
     const int Full = 2;
     public enum Gear { Low, Trail, Full, Overdrive }
     readonly ConfigEntry<int>[] percentages = new ConfigEntry<int>[4];
-    ConfigEntry<bool> active, remember;
+    ConfigEntry<bool> active, remember, showGear;
+    RectTransform panel;
+    TextMeshProUGUI label;
+    readonly Image[] positions = new Image[4];
+    int shownGear = -1, shownLimit, panelBuilds, panelUpdates, panelMisses;
+    float retryAt;
     ConfigEntry<Gear> starting;
     ConfigEntry<float> duration;
     int? lastGear;
@@ -36,6 +43,7 @@ public sealed class RoverGears : BaseUnityPlugin
         active = Config.Bind("General", "Enabled", true, "Turn off to restore stock driving immediately.");
         starting = Config.Bind("General", "StartingGear", Gear.Full, "Gear on entry when no previous gear is remembered.");
         remember = Config.Bind("General", "RememberLastGear", false, "Reuse the last gear between drives this session. Turn off to forget it.");
+        showGear = Config.Bind("HUD", "ShowGearIndicator", true, "Keep the gear position and speed limit above health while driving.");
         duration = Config.Bind("HUD", "NotificationSeconds", 1.6f,
             new ConfigDescription("Shift message duration in seconds. Zero hides messages.", new AcceptableValueRange<float>(0f, 10f)));
         int[] defaults = { 25, 50, 100, 125 };
@@ -140,12 +148,114 @@ public sealed class RoverGears : BaseUnityPlugin
             ClearDriver();
     }
 
+    static RectTransform Element(Transform parent, string name, float x, float y, float width, float height)
+    {
+        var item = new GameObject(name, typeof(RectTransform));
+        item.layer = parent.gameObject.layer;
+        var rect = (RectTransform)item.transform;
+        rect.SetParent(parent, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+        rect.anchoredPosition = new Vector2(x, y);
+        rect.sizeDelta = new Vector2(width, height);
+        return rect;
+    }
+
+    static Image Tint(RectTransform rect, Color color)
+    {
+        var image = rect.gameObject.AddComponent<Image>();
+        image.raycastTarget = false;
+        image.color = color;
+        return image;
+    }
+
+    void BuildPanel(RectTransform parent, TMP_FontAsset font)
+    {
+        panel = Element(parent, "RoverGears.Indicator", 0, 0, 240, 42);
+        panel.gameObject.SetActive(false);
+        panel.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        Tint(panel, new Color(0.02f, 0.08f, 0.12f, 0.77f));
+        for (int i = 0; i < positions.Length; i++)
+            positions[i] = Tint(Element(panel, "Position " + (i + 1), 6 + 58 * i, 3, 54, 4), Color.white);
+        label = Element(panel, "Gear", 6, 8, 228, 32).gameObject.AddComponent<TextMeshProUGUI>();
+        label.raycastTarget = false;
+        label.font = font;
+        label.alignment = TextAlignmentOptions.Center;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 12;
+        label.fontSizeMax = 20;
+        shownGear = -1;
+        panelBuilds++;
+    }
+
+    void HidePanel()
+    {
+        if (panel && panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
+    }
+
+    void LateUpdate()
+    {
+        if (!driving || !showGear.Value || Time.timeScale <= 0 || Time.unscaledTime < retryAt)
+        {
+            HidePanel();
+            return;
+        }
+        try
+        {
+            var hud = Managers.GetManager<BaseHudHandler>();
+            var windows = Managers.GetManager<WindowsHandler>();
+            var health = PlayerGaugeHealth.Instance;
+            var icon = health && health.iconImage ? health.iconImage.transform as RectTransform : null;
+            if (!hud || !hud.rectTransformGauges || !icon || !hud.hoverText || !hud.hoverText.font)
+            {
+                HidePanel();
+                retryAt = Time.unscaledTime + 1f;
+                if (++panelMisses == 1) Logger.LogWarning("Waiting for the health HUD to show gear position.");
+                return;
+            }
+            if (!windows || windows.GetHasUiOpen() || !hud.rectTransformGauges.gameObject.activeInHierarchy)
+            {
+                HidePanel();
+                return;
+            }
+            // The health icon blinks at low health. Use its geometry, never its visibility.
+            if (!panel || panel.parent != hud.rectTransformGauges)
+            {
+                if (panel) Destroy(panel.gameObject);
+                BuildPanel(hud.rectTransformGauges, hud.hoverText.font);
+            }
+            var topLeft = icon.TransformPoint(new Vector3(icon.rect.xMin, icon.rect.yMax, 0));
+            var point = hud.rectTransformGauges.InverseTransformPoint(topLeft) + Vector3.up * 12f;
+            if (panel.localPosition != point) panel.localPosition = point;
+            int limit = percentages[gear].Value;
+            if (shownGear != gear || shownLimit != limit)
+            {
+                label.text = $"{gear + 1}/4   {(Gear)gear}   {limit}%";
+                for (int i = 0; i < positions.Length; i++)
+                    positions[i].color = i != gear ? new Color(1, 1, 1, 0.32f) :
+                        gear == (int)Gear.Overdrive ? new Color(1, 0.55f, 0.22f) : new Color(0.33f, 0.95f, 0.9f);
+                shownGear = gear;
+                shownLimit = limit;
+                panelUpdates++;
+                Logger.LogInfo($"Gear indicator: {label.text} builds={panelBuilds} updates={panelUpdates} misses={panelMisses}");
+            }
+            if (!panel.gameObject.activeSelf) panel.gameObject.SetActive(true);
+        }
+        catch (Exception ex)
+        {
+            if (panel) Destroy(panel.gameObject);
+            panel = null;
+            retryAt = Time.unscaledTime + 5f;
+            if (++panelMisses <= 2) Logger.LogWarning("Gear indicator unavailable: " + ex.Message);
+        }
+    }
+
     void ClearDriver()
     {
+        HidePanel();
         if (driving)
         {
             if (remember.Value) lastGear = gear;
-            Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed}");
+            Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses}");
         }
         driving = false;
         driver = null;
@@ -155,4 +265,9 @@ public sealed class RoverGears : BaseUnityPlugin
     }
 
     void OnDisable() => ClearDriver();
+
+    void OnDestroy()
+    {
+        if (panel) Destroy(panel.gameObject);
+    }
 }

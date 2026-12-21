@@ -1,6 +1,6 @@
 {
   "name": "RoverGears",
-  "version_number": "1.1.0",
+  "version_number": "1.2.0",
   "website_url": "https://github.com/supere989/RoverGears",
   "description": "Four configurable rover gears with speed upgrades, starting gear, optional gear memory and live F7 settings via ModConfMenu.",
   "dependencies": [

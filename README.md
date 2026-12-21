@@ -14,13 +14,15 @@ Install with r2modman and start the game modded. For a manual installation, inst
 
 While driving with menus closed, press **[** to downshift or **]** to upshift. A brief HUD message shows the selected gear. By default each drive starts in Full.
 
+The gear indicator above health shows your gear number, name and forward limit. The highlighted segment marks your position among the four gears. Toggle it with **F7 → Rover Gears → HUD → ShowGearIndicator**. The brief shift message has its own timer.
+
 | Low | Trail | Full | Overdrive |
 | ---: | ---: | ---: | ---: |
 | 25% | 50% | 100% | 125% |
 
 These percentages change the forward speed limit. Downshifting leaves braking to the driver. Reverse is unchanged.
 
-## Trail in action
+## Trail in action (1.1.0)
 
 ![In-game view of the rover beside a lake with the Trail 50% notification at the bottom of the screen](https://raw.githubusercontent.com/supere989/RoverGears/main/docs/trail-50.jpg)
 
