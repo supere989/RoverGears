@@ -8,7 +8,19 @@ Shift between four forward speed limits in **The Planet Crafter**. Use Low to pa
 
 ## Installation
 
-Install with r2modman and start the game modded. For a manual installation, install BepInEx 5 and copy `plugins/RoverGears.dll` from the Thunderstore ZIP into `BepInEx/plugins`. Keep only one copy of the plugin. To uninstall, close the game and disable the mod or remove the DLL.
+Install with r2modman and start the game modded. For a manual installation, install BepInEx 5 and copy `plugins/RoverGears.dll` from the Thunderstore ZIP into `BepInEx/plugins`. Keep only one copy of the plugin.
+
+## Microchip - Rover Transmission
+
+1. At the vehicle crafting station, craft **Microchip - Rover Transmission** with **1 Silicon, 1 Magnesium and 1 Aluminium**.
+2. Open the rover's equipment panel and install the chip in a free equipment slot. Carrying it in your backpack or the rover's cargo does not activate it.
+3. Take the driver's seat. The shifter above health shows the current gear. Speed upgrades still apply before the selected limit.
+
+Each rover needs its own chip by default. Removing it restores the rover's usual driving controls. To use the earlier behavior on all rovers, turn off **F7 → Rover Gears → General → RequireTransmissionChip**.
+
+**Shared worlds** — Use the same chip-enabled version on the host and all clients. A client without the item definition may fail to load it. Multiplayer needs live testing.
+
+**Before uninstalling or downgrading**, unequip and recycle every transmission chip, including those in storage. Clear any pinned chip recipe, save, then exit. The game skips unknown item IDs when loading a world. Turning off the chip requirement leaves the item registered while the mod is installed.
 
 ## Controls
 

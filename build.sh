@@ -20,5 +20,8 @@ mkdir -p "$out"
 # Unity's raw texture origin is at the bottom left. Render at twice HUD resolution.
 rsvg-convert -w 760 -h 840 src/selector.svg | magick png:- -flip -depth 8 "rgba:$out/selector.rgba"
 [[ $(wc -c < "$out/selector.rgba") == 2553600 ]]
-dotnet "$compiler" -nologo -noconfig -nostdlib+ -langversion:latest -optimize+ -deterministic+ -target:library -out:"$out/RoverGears.dll" "${refs[@]}" -resource:"$out/selector.rgba",RoverSelector src/RoverGears.cs src/ShiftInput.cs
+rsvg-convert -w 128 -h 128 src/chip.svg | magick png:- -flip -depth 8 "rgba:$out/chip.rgba"
+[[ $(wc -c < "$out/chip.rgba") == 65536 ]]
+dotnet "$compiler" -nologo -noconfig -nostdlib+ -langversion:latest -optimize+ -deterministic+ -target:library -out:"$out/RoverGears.dll" "${refs[@]}" \
+    -resource:"$out/selector.rgba",RoverSelector -resource:"$out/chip.rgba",RoverChip src/*.cs
 echo "Built $out/RoverGears.dll"

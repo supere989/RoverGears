@@ -14,3 +14,24 @@ foreach (int keys in new[] { 0, 1, 2, 3 })
     count++;
 }
 Console.WriteLine($"{count} shift input checks passed");
+
+int transmissionChecks = 0;
+void Check(bool pass, string name)
+{
+    if (!pass) throw new Exception(name);
+    transmissionChecks++;
+}
+
+foreach (bool needsChip in new[] { true, false })
+foreach (bool equipped in new[] { true, false })
+    Check(TransmissionPolicy.CanShift(needsChip, equipped) == (equipped || !needsChip), "Chip requirement and bypass");
+
+Check(TransmissionPolicy.IsChip("RoverGearsTransmission1"), "Stable item ID");
+Check(!TransmissionPolicy.IsChip("VehicleSpeed1"), "Stock speed equipment does not enable gears");
+Check(!TransmissionPolicy.IsChip(null), "Empty inventory item does not enable gears");
+Check(!TransmissionPolicy.IsChip("rovergearstransmission1"), "Group ID is matched exactly");
+Check(TransmissionPolicy.IsRecipe(new[] { "Silicon", "Magnesium", "Aluminium" }), "Vehicle station recipe");
+Check(!TransmissionPolicy.IsRecipe(new[] { "Silicon", "Silicon", "Aluminium" }), "Missing magnesium");
+Check(!TransmissionPolicy.IsRecipe(new[] { "Silicon", "Magnesium" }), "Missing aluminium");
+Check(!TransmissionPolicy.IsRecipe(null), "Unregistered recipe");
+Console.WriteLine($"{transmissionChecks} transmission policy checks passed");

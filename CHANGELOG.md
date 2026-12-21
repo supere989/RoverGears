@@ -2,6 +2,8 @@
 
 ## 1.2.0 — Local preview
 
+- Added a craftable Rover Transmission microchip for the vehicle equipment panel. F7 lets players keep the earlier behavior across all rovers.
+
 - Added mouse wheel shifting with Normal, Inverted and Off modes under Controls. Both keyboard bindings remain available.
 
 - Added a transparent shifter above health with four numbered tabs, a gear name and a live percentage. The selector follows the gauge layout and hides when you exit the rover or open a menu.

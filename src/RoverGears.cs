@@ -19,7 +19,7 @@ public sealed class RoverGears : BaseUnityPlugin
     const int Full = 2;
     public enum Gear { Low, Trail, Full, Overdrive }
     readonly ConfigEntry<int>[] percentages = new ConfigEntry<int>[4];
-    ConfigEntry<bool> active, remember, showGear;
+    ConfigEntry<bool> active, remember, showGear, requireTransmissionChip;
     RectTransform panel;
     RawImage selector;
     readonly RawImage[] digits = new RawImage[4];
@@ -36,6 +36,8 @@ public sealed class RoverGears : BaseUnityPlugin
     ConfigEntry<Key> down, up;
     ConfigEntry<WheelMode> wheel;
     int wheelInputs, wheelShifts, wheelIgnored, inputFrame = -1;
+    int chipRequiredVisits;
+    bool chipRequiredLogged;
     ActionTakeControl driver;
     VehicleController rover;
     OwnershipSwitcher owner;
@@ -48,6 +50,8 @@ public sealed class RoverGears : BaseUnityPlugin
         wheel = Config.Bind("Controls", "MouseWheel", WheelMode.Normal,
             "Normal shifts up on scroll up and down on scroll down. Inverted swaps them. Off keeps keyboard shifting only.");
         active = Config.Bind("General", "Enabled", true, "Turn off to restore stock driving immediately.");
+        requireTransmissionChip = Config.Bind("General", "RequireTransmissionChip", true,
+            "Require a Rover Transmission microchip fitted to the rover's equipment. Turn off to enable gears on all rovers.");
         starting = Config.Bind("General", "StartingGear", Gear.Full, "Gear on entry when no previous gear is remembered.");
         remember = Config.Bind("General", "RememberLastGear", false, "Reuse the last gear between drives this session. Turn off to forget it.");
         showGear = Config.Bind("HUD", "ShowGearIndicator", true, "Keep the gear position and speed limit above health while driving.");
@@ -65,7 +69,8 @@ public sealed class RoverGears : BaseUnityPlugin
         {
             harmony.PatchAll(typeof(RoverGears).Assembly);
             mod = this;
-            Logger.LogInfo($"Ready: {down.Value} / {up.Value}, wheel={wheel.Value} enabled={active.Value} start={starting.Value} remember={remember.Value}");
+            TransmissionChip.Initialize(Logger);
+            Logger.LogInfo($"Ready: {down.Value} / {up.Value}, wheel={wheel.Value} enabled={active.Value} start={starting.Value} remember={remember.Value} requireChip={requireTransmissionChip.Value}");
         }
         catch (Exception ex)
         {
@@ -93,7 +98,7 @@ public sealed class RoverGears : BaseUnityPlugin
         float stock = vehicle.maxSpeedForward;
         var m = mod;
         if (!m || !m.isActiveAndEnabled || !m.active.Value || !m.driving || m.rover != vehicle || !m.driver || !m.driver.isActiveAndEnabled ||
-            !m.owner || !m.owner.IsSpawned || !m.owner.IsOwner) return stock;
+            !m.owner || !m.owner.IsSpawned || !m.owner.IsOwner || !m.HasTransmission(vehicle)) return stock;
         int percent = m.percentages[m.gear].Value;
         if (percent == 100) return stock;
         m.limited++;
@@ -117,6 +122,18 @@ public sealed class RoverGears : BaseUnityPlugin
             owner = seat.GetComponentInParent<OwnershipSwitcher>();
         }
         if (!owner || !owner.IsSpawned || !owner.IsOwner) { ClearDriver(); return; }
+        if (!HasTransmission(vehicle))
+        {
+            StopShifting();
+            if (!chipRequiredLogged)
+            {
+                chipRequiredLogged = true;
+                chipRequiredVisits++;
+                Logger.LogInfo($"Rover is using stock gearing until a Rover Transmission microchip is fitted. Visits without chip={chipRequiredVisits}.");
+            }
+            return;
+        }
+        chipRequiredLogged = false;
         if (!driving)
         {
             int start = (int)starting.Value;
@@ -169,9 +186,13 @@ public sealed class RoverGears : BaseUnityPlugin
 
     void Update()
     {
-        if (driving && (!driver || !driver.isActiveAndEnabled || !rover || !owner || !owner.IsSpawned || !owner.IsOwner))
+        TransmissionChip.UpdateIcon();
+        if (!ReferenceEquals(driver, null) && (!driver || !driver.isActiveAndEnabled || !rover || !owner || !owner.IsSpawned || !owner.IsOwner))
             ClearDriver();
     }
+
+    bool HasTransmission(VehicleController vehicle) =>
+        TransmissionPolicy.CanShift(requireTransmissionChip.Value, TransmissionChip.IsFitted(vehicle));
 
     static RectTransform Element(Transform parent, string name, float x, float y, float width, float height)
     {
@@ -271,7 +292,7 @@ public sealed class RoverGears : BaseUnityPlugin
 
     void LateUpdate()
     {
-        if (!driving || !showGear.Value || Time.timeScale <= 0 || Time.unscaledTime < retryAt)
+        if (!driving || !HasTransmission(rover) || !showGear.Value || Time.timeScale <= 0 || Time.unscaledTime < retryAt)
         {
             HidePanel();
             return;
@@ -324,7 +345,7 @@ public sealed class RoverGears : BaseUnityPlugin
         }
     }
 
-    void ClearDriver()
+    void StopShifting()
     {
         HidePanel();
         if (driving)
@@ -333,10 +354,16 @@ public sealed class RoverGears : BaseUnityPlugin
             Logger.LogInfo($"Driver exited. shifts={shifts} scaledReads={limited} hudMisses={missed} indicatorUpdates={panelUpdates} indicatorMisses={panelMisses} wheelInputs={wheelInputs} wheelShifts={wheelShifts} wheelIgnored={wheelIgnored}");
         }
         driving = false;
+        gear = Full;
+    }
+
+    void ClearDriver()
+    {
+        StopShifting();
+        chipRequiredLogged = false;
         driver = null;
         rover = null;
         owner = null;
-        gear = Full;
     }
 
     void OnDisable() => ClearDriver();
